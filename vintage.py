@@ -7,8 +7,7 @@ MOTION_MODE_NORMAL = 0
 # Used in visual line mode: Motions are extended to BOL and EOL.
 MOTION_MODE_LINE = 2
 
-# Registers are used for clipboards and macro storage
-g_registers = {}
+g_internal_clipboard = None
 
 
 # Represents the current input state. The primary commands that interact with
@@ -59,9 +58,6 @@ def update_status_line(view):
                     desc[-1] += " * " + str(repeat)
                 else:
                     desc.append("* " + str(repeat))
-
-        if g_input_state.register is not None:
-            desc.insert(1, 'Register "' + g_input_state.register + '"')
     else:
         desc = ["INSERT"]
 
@@ -172,12 +168,6 @@ class InputStateTracker(sublime_plugin.EventListener):
                 return v == operand
             if operator == sublime.OP_NOT_EQUAL:
                 return v != operand
-        elif key == "vi_has_register":
-            r = g_input_state.register is not None
-            if operator == sublime.OP_EQUAL:
-                return r == operand
-            if operator == sublime.OP_NOT_EQUAL:
-                return r != operand
         elif key == "vi_motion_mode":
             m = string_to_motion_mode(operand)
             if operator == sublime.OP_EQUAL:
@@ -236,11 +226,6 @@ def eval_input(view):
 
     if len(g_input_state.motion_repeat_digits) > 0:
         cmd_args["motion_repeat"] = digits_to_number(g_input_state.motion_repeat_digits)
-
-    if g_input_state.register is not None:
-        if not cmd_args["action_args"]:
-            cmd_args["action_args"] = {}
-        cmd_args["action_args"]["register"] = g_input_state.register
 
     reset_motion_mode = g_input_state.action_command is not None
 
@@ -400,15 +385,6 @@ class SetMotionMode(sublime_plugin.TextCommand):
             g_input_state.motion_mode_overridden = True
         else:
             print("invalid motion mode")
-
-
-class SetRegister(sublime_plugin.TextCommand):
-    def run_(self, edit_token, args):
-        return self.run(**args)
-
-    def run(self, character):
-        g_input_state.register = character
-        update_status_line(self.view)
 
 
 def clip_point_to_line(view, f, pt):
@@ -742,14 +718,13 @@ class EnterInsertMode(sublime_plugin.TextCommand):
         else:
             return self.run()
 
-    def run(self, insert_command=None, insert_args={}, register='"'):
+    def run(self, insert_command=None, insert_args={}):
         # mark_undo_groups_for_gluing allows all commands run while in insert
         # mode to comprise a single undo group, which is important for '.' to
         # work as desired.
         self.view.run_command("maybe_mark_undo_groups_for_gluing")
         if insert_command:
             args = insert_args.copy()
-            args.update({"register": register})
             self.view.run_command(insert_command, args)
 
         self.view.settings().set("normal_mode", False)
@@ -867,33 +842,29 @@ class Sequence(sublime_plugin.TextCommand):
 
 
 class ViDelete(sublime_plugin.TextCommand):
-    def run(self, edit, register='"'):
+    def run(self, edit):
         if self.view.has_non_empty_selection_region():
-            set_register(self.view, register, forward=False)
-            set_register(self.view, "1", forward=False)
+            set_internal_clipboard(self.view, forward=False)
             self.view.run_command("left_delete")
 
 
 class ViLeftDelete(sublime_plugin.TextCommand):
-    def run(self, edit, register='"'):
-        set_register(self.view, register, forward=False)
-        set_register(self.view, "1", forward=False)
+    def run(self, edit):
+        set_internal_clipboard(self.view, forward=False)
         self.view.run_command("left_delete")
         clip_empty_selection_to_line_contents(self.view)
 
 
 class ViRightDelete(sublime_plugin.TextCommand):
-    def run(self, edit, register='"'):
-        set_register(self.view, register, forward=True)
-        set_register(self.view, "1", forward=True)
+    def run(self, edit):
+        set_internal_clipboard(self.view, forward=True)
         self.view.run_command("right_delete")
         clip_empty_selection_to_line_contents(self.view)
 
 
 class ViCopy(sublime_plugin.TextCommand):
-    def run(self, edit, register='"'):
-        set_register(self.view, register, forward=True)
-        set_register(self.view, "0", forward=True)
+    def run(self, edit):
+        set_clipboards(self.view, forward=True)
         transform_selection_regions(self.view, shrink_to_first_char)
 
 
@@ -903,10 +874,6 @@ class ViPrefixableCommand(sublime_plugin.TextCommand):
     def run_(self, edit_token, args):
         if not args:
             args = {}
-
-        if g_input_state.register:
-            args["register"] = g_input_state.register
-            g_input_state.register = None
 
         if g_input_state.prefix_repeat_digits:
             args["repeat"] = digits_to_number(g_input_state.prefix_repeat_digits)
@@ -929,86 +896,56 @@ class ViPasteRight(ViPrefixableCommand):
         else:
             return pt + 1
 
-    def run(self, edit, register='"', repeat=1):
+    def run(self, edit, repeat=1):
         visual_mode = self.view.has_non_empty_selection_region()
         if not visual_mode:
             transform_selection(self.view, lambda pt: self.advance(pt))
+
         self.view.run_command(
             "paste_from_register",
-            {"forward": not visual_mode, "repeat": repeat, "register": register},
+            {"forward": not visual_mode, "repeat": repeat},
         )
 
 
 class ViPasteLeft(ViPrefixableCommand):
-    def run(self, edit, register='"', repeat=1):
+    def run(self, edit, repeat=1):
         self.view.run_command(
             "paste_from_register",
-            {"forward": False, "repeat": repeat, "register": register},
+            {"forward": False, "repeat": repeat},
         )
 
 
-def set_register(view, register, forward):
-    delta = 1
-    if not forward:
-        delta = -1
+def set_internal_clipboard(view, forward):
+    global g_internal_clipboard
+
+    delta = 1 if forward else -1
 
     text = []
-    regions = []
     for s in view.sel():
         if s.empty():
             s = sublime.Region(s.a, s.a + delta)
         text.append(view.substr(s))
-        regions.append(s)
 
-    text = "\n".join(text)
-
-    use_sys_clipboard = view.settings().get("vintage_use_clipboard", False) == True
-
-    if (use_sys_clipboard and register == '"') or (register in ("*", "+")):
-        sublime.set_clipboard(text)
-        # If the system's clipboard is used, Vim always propagates the data to
-        # the unnamed register too.
-        register = '"'
-
-    if register == "%":
-        pass
-    else:
-        reg = register.lower()
-        append = reg != register
-
-        if append and reg in g_registers:
-            g_registers[reg] += text
-        else:
-            g_registers[reg] = text
+    g_internal_clipboard = "\n".join(text)
 
 
-def get_register(view, register):
-    use_sys_clipboard = view.settings().get("vintage_use_clipboard", False) == True
-    register = register.lower()
-    if register == "%":
-        if view.file_name():
-            return os.path.basename(view.file_name())
-        else:
-            return None
-    elif (use_sys_clipboard and register == '"') or (register in ("*", "+")):
-        return sublime.get_clipboard()
-    else:
-        return g_registers.get(register, None)
+def set_clipboards(view, forward):
+    set_internal_clipboard(view, forward)
+    sublime.set_clipboard(g_internal_clipboard)
 
 
-def has_register(register):
-    if register in ["%", "*", "+"]:
-        return True
-    else:
-        return register in g_registers
+def get_clipboard():
+    return g_internal_clipboard
 
 
 class PasteFromRegisterCommand(sublime_plugin.TextCommand):
-    def run(self, edit, register, repeat=1, forward=True):
-        text = get_register(self.view, register)
-        if not text:
-            sublime.status_message("Undefined register" + register)
+    def run(self, edit, repeat=1, forward=True):
+        text = get_clipboard()
+
+        if text is None:
+            sublime.status_message("Clipboard is empty")
             return
+
         text = text * int(repeat)
 
         self.view.run_command("vi_delete")
@@ -1049,9 +986,6 @@ class PasteFromRegisterCommand(sublime_plugin.TextCommand):
         self.view.sel().clear()
         for s in new_sel:
             self.view.sel().add(s)
-
-    def is_enabled(self, register, repeat=1, forward=True):
-        return has_register(register)
 
 
 class ReplaceCharacter(sublime_plugin.TextCommand):
