@@ -38,7 +38,7 @@ g_input_state = InputState()
 def update_status_line(view):
     desc = []
 
-    if view.settings().get("command_mode"):
+    if view.settings().get("normal_mode"):
         if g_input_state.motion_mode == MOTION_MODE_LINE:
             desc = ["VISUAL LINE"]
         elif view.has_non_empty_selection_region():
@@ -109,7 +109,7 @@ def string_to_motion_mode(mode):
 def plugin_unloaded():
     for w in sublime.windows():
         for v in w.views():
-            v.settings().set("command_mode", False)
+            v.settings().set("normal_mode", False)
             v.settings().set("inverse_caret_state", False)
             v.erase_status("mode")
 
@@ -117,7 +117,7 @@ def plugin_unloaded():
 def plugin_loaded():
     for w in sublime.windows():
         for v in w.views():
-            v.settings().set("command_mode", True)
+            v.settings().set("normal_mode", True)
             v.settings().set("inverse_caret_state", True)
             update_status_line(v)
 
@@ -579,7 +579,7 @@ class ViEval(sublime_plugin.TextCommand):
         # Glue the marked undo groups if visual mode was exited (e.g., by
         # running an action while in visual mode). This ensures that
         # v+motions+action can be repeated as a single unit.
-        if self.view.settings().get("command_mode") == True:
+        if self.view.settings().get("normal_mode") == True:
             is_visual = self.view.has_non_empty_selection_region()
             if was_visual and not is_visual:
                 self.view.run_command("glue_marked_undo_groups")
@@ -726,7 +726,7 @@ class ViEval(sublime_plugin.TextCommand):
                 transform_selection_regions(self.view, shrink_exclusive)
 
         # Clip the selections to the line contents
-        if self.view.settings().get("command_mode"):
+        if self.view.settings().get("normal_mode"):
             clip_empty_selection_to_line_contents(self.view)
 
         # Ensure the selection is visible
@@ -752,7 +752,7 @@ class EnterInsertMode(sublime_plugin.TextCommand):
             args.update({"register": register})
             self.view.run_command(insert_command, args)
 
-        self.view.settings().set("command_mode", False)
+        self.view.settings().set("normal_mode", False)
         self.view.settings().set("inverse_caret_state", False)
         update_status_line(self.view)
 
@@ -770,7 +770,7 @@ class ExitInsertMode(sublime_plugin.TextCommand):
         self.view.run_command("glue_marked_undo_groups")
 
     def run(self, edit):
-        self.view.settings().set("command_mode", True)
+        self.view.settings().set("normal_mode", True)
         self.view.settings().set("inverse_caret_state", True)
 
         if not self.view.has_non_empty_selection_region():
