@@ -842,22 +842,25 @@ class Sequence(sublime_plugin.TextCommand):
 
 
 class ViDelete(sublime_plugin.TextCommand):
-    def run(self, edit):
+    def run(self, edit, yank=True):
         if self.view.has_non_empty_selection_region():
-            set_internal_clipboard(self.view, forward=False)
+            if yank:
+                set_internal_clipboard(self.view, forward=False)
             self.view.run_command("left_delete")
 
 
 class ViLeftDelete(sublime_plugin.TextCommand):
-    def run(self, edit):
-        set_internal_clipboard(self.view, forward=False)
+    def run(self, edit, yank=True):
+        if yank:
+            set_internal_clipboard(self.view, forward=False)
         self.view.run_command("left_delete")
         clip_empty_selection_to_line_contents(self.view)
 
 
 class ViRightDelete(sublime_plugin.TextCommand):
-    def run(self, edit):
-        set_internal_clipboard(self.view, forward=True)
+    def run(self, edit, yank=True):
+        if yank:
+            set_internal_clipboard(self.view, forward=True)
         self.view.run_command("right_delete")
         clip_empty_selection_to_line_contents(self.view)
 

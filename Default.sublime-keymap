@@ -388,7 +388,10 @@
         "command": "set_action",
         "args": {
             "action": "enter_insert_mode",
-            "action_args": {"insert_command": "vi_delete"}
+            "action_args": {
+                "insert_command": "vi_delete",
+                "insert_args": { "yank": false }
+            }
         },
         "context": [{"key": "setting.normal_mode"}]
     },
@@ -1120,7 +1123,10 @@
         "command": "set_action_motion",
         "args": {
             "action": "enter_insert_mode",
-            "action_args": {"insert_command": "vi_delete"},
+            "action_args": {
+                "insert_command": "vi_delete",
+                "insert_args": {"yank": false}
+            },
             "motion": "vi_move_to_hard_eol",
             "motion_args": {"repeat": 1, "extend": true},
             "motion_inclusive": true
@@ -1143,7 +1149,10 @@
         "command": "set_action_motion",
         "args": {
             "action": "enter_insert_mode",
-            "action_args": {"insert_command": "right_delete"},
+            "action_args": {
+                "insert_command": "right_delete",
+                "insert_args": {"yank": false}
+            },
             "motion": "expand_selection"
         },
         "context": [{"key": "setting.normal_mode"}]
@@ -1153,7 +1162,10 @@
         "command": "set_action_motion",
         "args": {
             "action": "enter_insert_mode",
-            "action_args": {"insert_command": "vi_delete"},
+            "action_args": {
+                "insert_command": "vi_delete",
+                "insert_args": {"yank": false}
+            },
             "motion": "vi_span_count_lines",
             "motion_linewise": true,
             "motion_args": {"repeat": 1}
